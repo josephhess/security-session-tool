@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  #app {
+    display: none !important;
+  }
+
+  #printView {
+    display: block !important;
+    padding: 0.75in;
+  }
+
+  #printView h1,
+  #printView h2,
+  #printView h3,
+  #printView p,
+  #printView li,
+  #printView div,
+  #printView span {
+    color: #000000 !important;
+  }
+}
