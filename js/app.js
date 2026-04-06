@@ -241,23 +241,11 @@ function createEncryptedSessionBundle(payload, password) {
 }
 
 function decryptEncryptedSessionBundle(bundle, password) {
-  if (!bundle || !bundle.ciphertext) {
+  if (!bundle || !bundle.ciphertext || !bundle.salt || !bundle.iv) {
     throw new Error("Missing ciphertext");
   }
 
   try {
-    // v1 legacy: no salt/iv stored, passphrase mode.
-    if (!bundle.salt || !bundle.iv) {
-      const bytes = CryptoJS.AES.decrypt(bundle.ciphertext, password);
-      const plaintext = bytes.toString(CryptoJS.enc.Utf8);
-      if (!plaintext) {
-        throw new Error("Decryption failed");
-      }
-
-      return JSON.parse(plaintext);
-    }
-
-    // v2: PBKDF2 with salt + iv.
     const salt = CryptoJS.enc.Hex.parse(bundle.salt);
     const iv = CryptoJS.enc.Hex.parse(bundle.iv);
     const key = CryptoJS.PBKDF2(password, salt, {

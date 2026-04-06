@@ -55,6 +55,79 @@ describe('Security Session Tool', () => {
 
       expect(attempt).to.throw('Decryption failed');
     });
+
+    it('fails when required v2 fields are missing', () => {
+      const payload = window.__SESSION_TOOL__.exportPayload();
+      const bundle = window.__SESSION_TOOL__.createEncryptedSessionBundle(payload, 'Password A');
+      delete bundle.salt;
+      const attempt = () => window.__SESSION_TOOL__.decryptEncryptedSessionBundle(bundle, 'Password A');
+
+      expect(attempt).to.throw('Missing ciphertext');
+    });
+  });
+
+  describe('Password confirmation', () => {
+    it('does not save and shows an error when passwords do not match', () => {
+      let promptCount = 0;
+      const originalPrompt = window.prompt;
+      const originalCreateObjectURL = URL.createObjectURL;
+      let downloadAttempted = false;
+
+      try {
+        window.prompt = () => promptCount++ === 0 ? 'Password A' : 'Password B';
+        URL.createObjectURL = () => { downloadAttempted = true; return 'blob:test'; };
+
+        window.__SESSION_TOOL__.saveEncryptedSession();
+
+        expect(downloadAttempted).to.equal(false);
+        const status = document.getElementById('status');
+        expect(status.textContent).to.include('do not match');
+      } finally {
+        window.prompt = originalPrompt;
+        URL.createObjectURL = originalCreateObjectURL;
+      }
+    });
+
+    it('does not save when password confirmation is canceled', () => {
+      let promptCount = 0;
+      const originalPrompt = window.prompt;
+      const originalCreateObjectURL = URL.createObjectURL;
+      let downloadAttempted = false;
+
+      try {
+        window.prompt = () => promptCount++ === 0 ? 'Password A' : null;
+        URL.createObjectURL = () => { downloadAttempted = true; return 'blob:test'; };
+
+        window.__SESSION_TOOL__.saveEncryptedSession();
+
+        expect(downloadAttempted).to.equal(false);
+        const status = document.getElementById('status');
+        expect(status.textContent).to.include('Save canceled');
+      } finally {
+        window.prompt = originalPrompt;
+        URL.createObjectURL = originalCreateObjectURL;
+      }
+    });
+
+    it('requires an initial password before save', () => {
+      const originalPrompt = window.prompt;
+      const originalCreateObjectURL = URL.createObjectURL;
+      let downloadAttempted = false;
+
+      try {
+        window.prompt = () => '';
+        URL.createObjectURL = () => { downloadAttempted = true; return 'blob:test'; };
+
+        window.__SESSION_TOOL__.saveEncryptedSession();
+
+        expect(downloadAttempted).to.equal(false);
+        const status = document.getElementById('status');
+        expect(status.textContent).to.include('Password is required');
+      } finally {
+        window.prompt = originalPrompt;
+        URL.createObjectURL = originalCreateObjectURL;
+      }
+    });
   });
 
   describe('Schema mapping', () => {
@@ -76,11 +149,12 @@ describe('Security Session Tool', () => {
   });
 
   describe('Zero-trace verification', () => {
-    it('keeps localStorage empty after save', () => {
+    it('keeps browser persistence stores empty after save', () => {
       const originalPrompt = window.prompt;
       const originalCreateObjectURL = URL.createObjectURL;
       const originalRevokeObjectURL = URL.revokeObjectURL;
       const originalClick = HTMLAnchorElement.prototype.click;
+      const initialCookie = document.cookie;
 
       try {
         window.prompt = () => 'test-pass';
@@ -91,6 +165,8 @@ describe('Security Session Tool', () => {
         window.__SESSION_TOOL__.saveEncryptedSession();
 
         expect(localStorage.length).to.equal(0);
+        expect(sessionStorage.length).to.equal(0);
+        expect(document.cookie).to.equal(initialCookie);
       } finally {
         window.prompt = originalPrompt;
         URL.createObjectURL = originalCreateObjectURL;

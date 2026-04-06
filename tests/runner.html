@@ -5,15 +5,73 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Security Session Tool Tests</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/mocha/10.4.0/mocha.min.css" integrity="sha512-K2SeadvFVe9lYFodeleJaoA3p2Kna1reHWkNJ3GWMint1X7cXdU7oJpe2TTkRZ65DCWp2kyxM8RNnEPstlWr4A==" crossorigin="anonymous">
-<link rel="stylesheet" href="../css/tailwind.css">
 <script src="../js/vendor/crypto-js.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chai/4.3.10/chai.min.js" integrity="sha512-Z2+nLaekFB2jTh5WllECxMoLlcUUZiN1O4Lb3UJ6m4fB9MgASylpMHNN6DT73Z+899oyE1erLT+mSvdkJ/N1zg==" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mocha/10.4.0/mocha.min.js" integrity="sha512-nXPE3ZWyABKxsweBhVKza23EivvEs0wm8e13GrzCA6g3fzrqVAkJ7KHOYIUvl6DsMu5YnkSfkh++qYaE5g5n2Q==" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="../css/style.css">
   <style>
     body {
+      margin: 0;
       background: #f8fafc;
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
+
+    #mocha {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 20px;
+      font-size: 18px;
+      line-height: 1.5;
+    }
+
+    #mocha .suite h1,
+    #mocha .suite h1 a {
+      font-size: 22px;
+      color: #0f172a;
+    }
+
+    #mocha .test h2,
+    #mocha .test h2 a {
+      font-size: 18px;
+      color: #1e293b;
+    }
+
+    #mocha .test.pass::before,
+    #mocha .test.fail::before {
+      font-size: 18px;
+    }
+
+    #mocha .test pre {
+      font-size: 14px;
+      overflow-x: auto;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px;
+    }
+
+    #mocha-stats {
+      position: sticky;
+      top: 0;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1;
+      z-index: 5;
+      padding: 8px 12px;
+    }
+
+    @media (max-width: 640px) {
+      #mocha {
+        font-size: 16px;
+        padding: 12px;
+      }
+
+      #mocha .suite h1,
+      #mocha .suite h1 a {
+        font-size: 19px;
+      }
+    }
+
     #test-app-shell {
       display: none;
     }
@@ -46,7 +104,7 @@
 
   <div id="mocha"></div>
   <script>
-    mocha.setup('bdd');
+    mocha.setup({ ui: 'bdd', reporter: 'html' });
     const { expect } = chai;
   </script>
   <script src="../js/schema.js"></script>
