@@ -50,3 +50,13 @@ Client-side security session tool for capturing recovery details, exporting encr
 6. Load with wrong password and verify graceful error handling.
 7. Open print preview and verify only the clean labeled data layout is shown.
 8. Test responsive behavior at mobile and tablet widths.
+
+## Browser-Based Tests
+
+- Entry point: `tests/runner.html`
+- Framework: Mocha + Chai via CDN
+- Coverage:
+	- encryption round-trip
+	- wrong-password failure handling
+	- schema mapping against `js/schema.js`
+	- zero-trace verification for `localStorage`

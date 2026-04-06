@@ -219,6 +219,34 @@ function exportPayload() {
   };
 }
 
+function createEncryptedSessionBundle(payload, password) {
+  return {
+    format: "security-session-tool/aes",
+    version: 1,
+    algorithm: "CryptoJS.AES",
+    createdAt: new Date().toISOString(),
+    ciphertext: CryptoJS.AES.encrypt(JSON.stringify(payload), password).toString()
+  };
+}
+
+function decryptEncryptedSessionBundle(bundle, password) {
+  if (!bundle || !bundle.ciphertext) {
+    throw new Error("Missing ciphertext");
+  }
+
+  try {
+    const bytes = CryptoJS.AES.decrypt(bundle.ciphertext, password);
+    const plaintext = bytes.toString(CryptoJS.enc.Utf8);
+    if (!plaintext) {
+      throw new Error("Decryption failed");
+    }
+
+    return JSON.parse(plaintext);
+  } catch (error) {
+    throw new Error("Decryption failed");
+  }
+}
+
 function saveEncryptedSession() {
   const password = window.prompt("Enter encryption password for this session file:");
   if (!password) {
@@ -226,16 +254,7 @@ function saveEncryptedSession() {
     return;
   }
 
-  const plaintext = JSON.stringify(exportPayload());
-  const ciphertext = CryptoJS.AES.encrypt(plaintext, password).toString();
-  const output = {
-    format: "security-session-tool/aes",
-    version: 1,
-    algorithm: "CryptoJS.AES",
-    createdAt: new Date().toISOString(),
-    ciphertext
-  };
-
+  const output = createEncryptedSessionBundle(exportPayload(), password);
   const blob = new Blob([JSON.stringify(output, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -254,9 +273,6 @@ function loadEncryptedSession(file) {
   reader.onload = () => {
     try {
       const parsed = JSON.parse(String(reader.result || "{}"));
-      if (!parsed.ciphertext) {
-        throw new Error("Missing ciphertext");
-      }
 
       const password = window.prompt("Enter password to decrypt this session file:");
       if (!password) {
@@ -264,13 +280,7 @@ function loadEncryptedSession(file) {
         return;
       }
 
-      const bytes = CryptoJS.AES.decrypt(parsed.ciphertext, password);
-      const plaintext = bytes.toString(CryptoJS.enc.Utf8);
-      if (!plaintext) {
-        throw new Error("Decryption failed");
-      }
-
-      const payload = JSON.parse(plaintext);
+      const payload = decryptEncryptedSessionBundle(parsed, password);
       appState.values = payload.values || {};
       appState.tableRows = payload.tableRows || {};
       ensureDefaults();
@@ -412,4 +422,19 @@ async function initialize() {
   }
 }
 
-initialize();
+window.__SESSION_TOOL__ = {
+  get state() {
+    return appState;
+  },
+  exportPayload,
+  createEncryptedSessionBundle,
+  decryptEncryptedSessionBundle,
+  saveEncryptedSession,
+  loadEncryptedSession,
+  clearAllData,
+  buildPrintView,
+  renderForm,
+  ensureDefaults
+};
+
+window.sessionToolReady = initialize();
