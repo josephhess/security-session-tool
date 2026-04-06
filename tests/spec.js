@@ -35,11 +35,15 @@ describe('Security Session Tool', () => {
       const payload = window.__SESSION_TOOL__.exportPayload();
       const plaintext = JSON.stringify(payload);
       const password = 'Password A';
-      const encryptedBundle = window.__SESSION_TOOL__.createEncryptedSessionBundle(payload, password);
-      const decryptedPayload = window.__SESSION_TOOL__.decryptEncryptedSessionBundle(encryptedBundle, password);
+      const bundle = window.__SESSION_TOOL__.createEncryptedSessionBundle(payload, password);
 
-      expect(JSON.stringify(decryptedPayload)).to.equal(plaintext);
-      expect(decryptedPayload).to.deep.equal(payload);
+      expect(bundle.version).to.equal(2);
+      expect(bundle.salt).to.be.a('string').with.length.greaterThan(0);
+      expect(bundle.iv).to.be.a('string').with.length.greaterThan(0);
+      expect(bundle.ciphertext).to.not.include(plaintext);
+
+      const decrypted = window.__SESSION_TOOL__.decryptEncryptedSessionBundle(bundle, password);
+      expect(JSON.stringify(decrypted)).to.equal(plaintext);
     });
   });
 

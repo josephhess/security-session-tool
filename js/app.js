@@ -220,12 +220,23 @@ function exportPayload() {
 }
 
 function createEncryptedSessionBundle(payload, password) {
+  const salt = CryptoJS.lib.WordArray.random(128 / 8);
+  const iv = CryptoJS.lib.WordArray.random(128 / 8);
+  const key = CryptoJS.PBKDF2(password, salt, {
+    keySize: 256 / 32,
+    iterations: 100000,
+    hasher: CryptoJS.algo.SHA256
+  });
+  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), key, { iv });
+
   return {
     format: "security-session-tool/aes",
-    version: 1,
-    algorithm: "CryptoJS.AES",
+    version: 2,
+    algorithm: "AES-256-CBC/PBKDF2-SHA256/100000",
     createdAt: new Date().toISOString(),
-    ciphertext: CryptoJS.AES.encrypt(JSON.stringify(payload), password).toString()
+    salt: salt.toString(),
+    iv: iv.toString(),
+    ciphertext: encrypted.ciphertext.toString(CryptoJS.enc.Base64)
   };
 }
 
@@ -235,8 +246,30 @@ function decryptEncryptedSessionBundle(bundle, password) {
   }
 
   try {
-    const bytes = CryptoJS.AES.decrypt(bundle.ciphertext, password);
-    const plaintext = bytes.toString(CryptoJS.enc.Utf8);
+    // v1 legacy: no salt/iv stored, passphrase mode.
+    if (!bundle.salt || !bundle.iv) {
+      const bytes = CryptoJS.AES.decrypt(bundle.ciphertext, password);
+      const plaintext = bytes.toString(CryptoJS.enc.Utf8);
+      if (!plaintext) {
+        throw new Error("Decryption failed");
+      }
+
+      return JSON.parse(plaintext);
+    }
+
+    // v2: PBKDF2 with salt + iv.
+    const salt = CryptoJS.enc.Hex.parse(bundle.salt);
+    const iv = CryptoJS.enc.Hex.parse(bundle.iv);
+    const key = CryptoJS.PBKDF2(password, salt, {
+      keySize: 256 / 32,
+      iterations: 100000,
+      hasher: CryptoJS.algo.SHA256
+    });
+    const cipherParams = CryptoJS.lib.CipherParams.create({
+      ciphertext: CryptoJS.enc.Base64.parse(bundle.ciphertext)
+    });
+    const decrypted = CryptoJS.AES.decrypt(cipherParams, key, { iv });
+    const plaintext = decrypted.toString(CryptoJS.enc.Utf8);
     if (!plaintext) {
       throw new Error("Decryption failed");
     }
@@ -251,6 +284,17 @@ function saveEncryptedSession() {
   const password = window.prompt("Enter encryption password for this session file:");
   if (!password) {
     showStatus("Save canceled. Password is required.", "info");
+    return;
+  }
+
+  const confirm = window.prompt("Confirm encryption password:");
+  if (confirm === null) {
+    showStatus("Save canceled.", "info");
+    return;
+  }
+
+  if (password !== confirm) {
+    showStatus("Passwords do not match. Session not saved. Try again.", "error");
     return;
   }
 
