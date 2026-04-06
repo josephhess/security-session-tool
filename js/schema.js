@@ -11,8 +11,8 @@ window.APP_SCHEMA = {
           "notes": [],
           "fields": [
             { "id": "general-client-name", "label": "Client name", "hint": "", "type": "text", "multiline": false },
-            { "id": "general-date-created", "label": "Date created", "hint": "", "type": "text", "multiline": false },
-            { "id": "general-last-updated", "label": "Last updated", "hint": "", "type": "text", "multiline": false }
+            { "id": "general-date-created", "label": "Date created", "hint": "", "type": "date", "multiline": false },
+            { "id": "general-last-updated", "label": "Last updated", "hint": "", "type": "date", "multiline": false }
           ],
           "table": null
         }

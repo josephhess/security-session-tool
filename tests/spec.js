@@ -146,6 +146,47 @@ describe('Security Session Tool', () => {
 
       expect(payloadTableIds).to.deep.equal(tableIds);
     });
+
+    it('renders the created and updated fields as date selectors', () => {
+      const created = document.getElementById('general-date-created');
+      const updated = document.getElementById('general-last-updated');
+
+      expect(created).to.exist;
+      expect(updated).to.exist;
+      expect(created.type).to.equal('date');
+      expect(updated.type).to.equal('date');
+    });
+
+    it('prepopulates date fields with today\'s date', () => {
+      const created = document.getElementById('general-date-created');
+      const updated = document.getElementById('general-last-updated');
+      const today = new Date();
+      const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+      expect(created.value).to.equal(todayISO);
+      expect(updated.value).to.equal(todayISO);
+    });
+
+    it('respects pre-existing date values and does not override them', () => {
+      const customDate = '2025-06-15';
+      const state = window.__SESSION_TOOL__.state;
+      state.values['general-date-created'] = customDate;
+      window.__SESSION_TOOL__.ensureDefaults();
+
+      expect(state.values['general-date-created']).to.equal(customDate);
+    });
+
+    it('opens date picker on click anywhere in date field', () => {
+      const created = document.getElementById('general-date-created');
+      let pickerShowCalled = false;
+      const originalShowPicker = created.showPicker;
+      
+      created.showPicker = () => { pickerShowCalled = true; };
+      created.click();
+      
+      expect(pickerShowCalled).to.be.true;
+      created.showPicker = originalShowPicker;
+    });
   });
 
   describe('Zero-trace verification', () => {

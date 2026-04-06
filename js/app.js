@@ -18,12 +18,24 @@ function showStatus(message, kind) {
   status.classList.remove("hidden");
 }
 
+function getTodaysDateISO() {
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function ensureDefaults() {
   appState.schema.groups.forEach((group) => {
     group.sections.forEach((section) => {
       section.fields.forEach((field) => {
         if (!(field.id in appState.values)) {
-          appState.values[field.id] = "";
+          if (field.type === "date") {
+            appState.values[field.id] = getTodaysDateISO();
+          } else {
+            appState.values[field.id] = "";
+          }
         }
       });
       if (section.table && !Array.isArray(appState.tableRows[section.table.id])) {
@@ -90,6 +102,9 @@ function renderField(field) {
     input.autocomplete = "off";
     input.className = "w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200";
     input.addEventListener("input", (event) => setFieldValue(field.id, event.target.value));
+    if (field.type === "date") {
+      input.addEventListener("click", () => input.showPicker());
+    }
     wrapper.appendChild(input);
   }
 
