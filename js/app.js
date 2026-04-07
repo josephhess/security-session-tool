@@ -4,16 +4,29 @@ const appState = {
   tableRows: {},
   sessionKey: null,
   sessionSalt: null,
-  fileHandle: null,
   sessionFilename: null,
-  sessionStartDate: null
+  sessionCreatedAt: null,
+  sessionUpdatedAt: null,
+  fileHandle: null,
+  isModified: false,
+  _loadedFileData: null
 };
 
-let autoSaveTimer = null;
-
 function showStatus(message, kind) {
-  const status = document.getElementById("status");
-  status.className = "no-print mb-4 rounded-lg border p-3 text-sm";
+  const sessionBox = document.getElementById("sessionBox");
+  const isSetupState = sessionBox && sessionBox.dataset.state === "setup";
+  const isUnlockVisible = !document.getElementById("unlockOverlay").classList.contains("hidden");
+  
+  let status;
+  if (isSetupState && document.getElementById("initStatus")) {
+    status = document.getElementById("initStatus");
+  } else if (isUnlockVisible) {
+    status = document.getElementById("unlockStatus");
+  } else {
+    status = document.getElementById("status");
+  }
+  
+  status.className = "mb-4 rounded-lg border p-3 text-sm";
   if (kind === "error") {
     status.classList.add("border-rose-300", "bg-rose-50", "text-rose-800");
   } else if (kind === "success") {
@@ -21,29 +34,76 @@ function showStatus(message, kind) {
   } else {
     status.classList.add("border-slate-300", "bg-slate-50", "text-slate-700");
   }
+  
   status.textContent = message;
   status.classList.remove("hidden");
+  if (kind === "success") setTimeout(() => status.classList.add("hidden"), 5000);
 }
 
-function getTodaysDateISO() {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+function setModified(modified) {
+  appState.isModified = modified;
+  
+  if (appState.sessionKey) {
+    setSessionState(modified ? "unsaved" : "saved");
+  } else {
+    setSessionState("setup");
+  }
+}
+
+function setSessionState(state) {
+  const sessionBox = document.getElementById("sessionBox");
+  const formContent = document.getElementById("formContent");
+  
+  sessionBox.dataset.state = state;
+  
+  if (state === "setup") {
+    formContent.classList.add("locked");
+  } else if (state === "saved" || state === "unsaved") {
+    formContent.classList.remove("locked");
+  }
+  
+  if (state === "saved") {
+    const saveIndicator = document.getElementById("saveIndicator");
+    if (saveIndicator) saveIndicator.classList.add("hidden");
+  } else if (state === "unsaved") {
+    const saveIndicator = document.getElementById("saveIndicator");
+    if (saveIndicator) saveIndicator.classList.remove("hidden");
+  }
+}
+
+function updateMetadataDisplay() {
+  const createdEl = document.getElementById("createdDisplay");
+  const updatedEl = document.getElementById("updatedDisplay");
+  const summaryFilenameEl = document.getElementById("summaryFilename");
+  const savedClientName = document.getElementById("savedClientName");
+
+  if (appState.sessionCreatedAt) {
+    const createdSpan = createdEl.querySelector("span");
+    if (createdSpan) {
+      createdSpan.textContent = new Date(appState.sessionCreatedAt).toLocaleString();
+    }
+    createdEl.classList.remove("hidden");
+  }
+  if (appState.sessionUpdatedAt) {
+    const span = updatedEl.querySelector("span");
+    if (span) {
+      span.textContent = new Date(appState.sessionUpdatedAt).toLocaleString();
+    }
+    updatedEl.classList.remove("hidden");
+  }
+  if (appState.sessionFilename && summaryFilenameEl) {
+    summaryFilenameEl.textContent = appState.sessionFilename;
+  }
+  if (savedClientName && appState.values["general-display-client-name"]) {
+    savedClientName.textContent = appState.values["general-display-client-name"];
+  }
 }
 
 function ensureDefaults() {
   appState.schema.groups.forEach((group) => {
     group.sections.forEach((section) => {
       section.fields.forEach((field) => {
-        if (!(field.id in appState.values)) {
-          if (field.type === "date") {
-            appState.values[field.id] = getTodaysDateISO();
-          } else {
-            appState.values[field.id] = "";
-          }
-        }
+        if (!(field.id in appState.values)) appState.values[field.id] = "";
       });
       if (section.table && !Array.isArray(appState.tableRows[section.table.id])) {
         appState.tableRows[section.table.id] = [{}, {}];
@@ -54,29 +114,27 @@ function ensureDefaults() {
 
 function setFieldValue(fieldId, value) {
   appState.values[fieldId] = value;
-  scheduleAutoSave();
+  setModified(true);
 }
 
 function updateTableCell(tableId, rowIndex, colIndex, value) {
   const rows = appState.tableRows[tableId];
-  if (!rows[rowIndex]) {
-    rows[rowIndex] = {};
-  }
+  if (!rows[rowIndex]) rows[rowIndex] = {};
   rows[rowIndex][colIndex] = value;
-  scheduleAutoSave();
+  setModified(true);
 }
 
 function addTableRow(tableId) {
   appState.tableRows[tableId].push({});
   renderForm();
-  scheduleAutoSave();
+  setModified(true);
 }
 
 function removeTableRow(tableId, index) {
   if (appState.tableRows[tableId].length <= 1) return;
   appState.tableRows[tableId].splice(index, 1);
   renderForm();
-  scheduleAutoSave();
+  setModified(true);
 }
 
 function renderField(field) {
@@ -84,12 +142,9 @@ function renderField(field) {
   wrapper.id = field.id + "-wrapper";
   wrapper.className = "rounded-lg border border-slate-200 bg-white p-3";
 
-  // Handle conditional visibility
   if (field.showIfFieldValue) {
     const depFieldValue = appState.values[field.showIfFieldValue.fieldId] || "";
-    if (depFieldValue !== field.showIfFieldValue.value) {
-      wrapper.style.display = "none";
-    }
+    if (depFieldValue !== field.showIfFieldValue.value) wrapper.style.display = "none";
   }
 
   const label = document.createElement("label");
@@ -109,7 +164,7 @@ function renderField(field) {
     const select = document.createElement("select");
     select.id = field.id;
     select.className = "w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200";
-
+    
     const emptyOption = document.createElement("option");
     emptyOption.value = "";
     emptyOption.textContent = "Select an option...";
@@ -122,14 +177,11 @@ function renderField(field) {
       select.appendChild(option);
     });
 
-    // Set value AFTER options are added
     select.value = appState.values[field.id] || "";
-
     select.addEventListener("change", (event) => {
       setFieldValue(field.id, event.target.value);
       renderForm();
     });
-
     wrapper.appendChild(select);
   } else if (field.multiline) {
     const textarea = document.createElement("textarea");
@@ -148,9 +200,7 @@ function renderField(field) {
     input.autocomplete = "off";
     input.className = "w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200";
     input.addEventListener("input", (event) => setFieldValue(field.id, event.target.value));
-    if (field.type === "date") {
-      input.addEventListener("click", () => input.showPicker());
-    }
+    if (field.type === "date") input.addEventListener("click", () => input.showPicker());
     wrapper.appendChild(input);
   }
 
@@ -260,470 +310,281 @@ function renderForm() {
         sectionCard.appendChild(grid);
       }
 
-      if (section.table) {
-        sectionCard.appendChild(renderTable(section));
-      }
+      if (section.table) sectionCard.appendChild(renderTable(section));
+
+      const updateBtn = document.createElement("button");
+      updateBtn.type = "button";
+      updateBtn.className = "no-print mt-3 w-full rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50";
+      updateBtn.textContent = "Save Progress";
+      updateBtn.addEventListener("click", async () => {
+        if (!appState.sessionKey) {
+          updateBtn.textContent = "Create a file first";
+          setTimeout(() => { updateBtn.textContent = "Save Progress"; }, 2500);
+          return;
+        }
+        const ok = await handleSave();
+        if (ok) {
+          updateBtn.textContent = "Saved ✓";
+          setTimeout(() => { updateBtn.textContent = "Save Progress"; }, 2500);
+        }
+      });
+      sectionCard.appendChild(updateBtn);
 
       groupCard.appendChild(sectionCard);
     });
 
     form.appendChild(groupCard);
   });
-}
-
-function scheduleAutoSave() {
-  clearTimeout(autoSaveTimer);
-  autoSaveTimer = setTimeout(autoSave, 400);
-}
-
-function autoSave() {
-  if (!appState.sessionKey) {
-    return;
-  }
-
-  const payload = exportPayload();
-  const iv = CryptoJS.lib.WordArray.random(128 / 8);
-  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), appState.sessionKey, { iv });
-
-  const draftData = {
-    version: 1,
-    salt: appState.sessionSalt,
-    iv: iv.toString(),
-    ciphertext: encrypted.ciphertext.toString(CryptoJS.enc.Base64)
-  };
-
-  sessionStorage.setItem("security-session-draft", JSON.stringify(draftData));
-  
-  if (appState.sessionFilename) {
-    sessionStorage.setItem("security-session-filename", appState.sessionFilename);
-  }
-}
-
-function startSession() {
-  const draftJson = sessionStorage.getItem("security-session-draft");
-
-  if (draftJson) {
-    // Draft exists - offer to resume
-    const resumePassword = window.prompt("Resume your previous session? Enter your session password:");
-
-    if (resumePassword === null) {
-      // User canceled - offer to start fresh
-      const startFresh = window.confirm("Start a new session? Your previous draft will be cleared.");
-      if (!startFresh) {
-        showStatus("Session not started.", "info");
-        return;
-      }
-      // Clear draft and proceed to new session flow
-      sessionStorage.removeItem("security-session-draft");
-    } else {
-      // User provided password - attempt to decrypt draft
-      try {
-        const draft = JSON.parse(draftJson);
-        const salt = CryptoJS.enc.Hex.parse(draft.salt);
-        const iv = CryptoJS.enc.Hex.parse(draft.iv);
-        const ciphertext = CryptoJS.enc.Base64.parse(draft.ciphertext);
-        
-        // Re-derive key with stored salt
-        const key = CryptoJS.PBKDF2(resumePassword, salt, {
-          keySize: 256 / 32,
-          iterations: 100000,
-          hasher: CryptoJS.algo.SHA256
-        });
-
-        // Attempt decryption
-        const decrypted = CryptoJS.AES.decrypt({ ciphertext: ciphertext }, key, { iv });
-        const payload = JSON.parse(decrypted.toString(CryptoJS.enc.Utf8));
-
-        // Restore state
-        appState.values = payload.values || {};
-        appState.tableRows = payload.tableRows || {};
-        appState.sessionKey = key;
-        appState.sessionSalt = draft.salt;
-
-        const storedFilename = sessionStorage.getItem("security-session-filename");
-        if (storedFilename) {
-          appState.sessionFilename = storedFilename;
-        }
-
-        ensureDefaults();
-        renderForm();
-        showStatus("Session resumed.", "success");
-        return;
-      } catch (error) {
-        showStatus("Wrong password. Refresh to try again or start a new session.", "error");
-        return;
-      }
-    }
-  }
-
-  // New session flow
-  const password = window.prompt("Create a session password. You will need this to resume if you close the tab.");
-  if (!password) {
-    showStatus("Session not started. Refresh to begin.", "info");
-    return;
-  }
-
-  const confirm = window.prompt("Confirm session password:");
-  if (confirm === null || confirm !== password) {
-    showStatus("Passwords do not match. Refresh to try again.", "error");
-    return;
-  }
-
-  // Generate salt and derive key
-  const salt = CryptoJS.lib.WordArray.random(128 / 8);
-  const key = CryptoJS.PBKDF2(password, salt, {
-    keySize: 256 / 32,
-    iterations: 100000,
-    hasher: CryptoJS.algo.SHA256
-  });
-
-  appState.sessionKey = key;
-  appState.sessionSalt = salt.toString(CryptoJS.enc.Hex);
-  appState.sessionStartDate = (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-  })();
-
-  ensureDefaults();
-  renderForm();
-  showStatus("Session started. Your work will be saved automatically.", "success");
+  updateMetadataDisplay();
 }
 
 function exportPayload() {
   return {
-    version: 1,
-    savedAt: new Date().toISOString(),
+    version: 2,
+    createdAt: appState.sessionCreatedAt,
+    updatedAt: appState.sessionUpdatedAt,
     values: appState.values,
     tableRows: appState.tableRows
   };
 }
 
-function createEncryptedSessionBundle(payload, password) {
-  const salt = CryptoJS.lib.WordArray.random(128 / 8);
-  const iv = CryptoJS.lib.WordArray.random(128 / 8);
-  const key = CryptoJS.PBKDF2(password, salt, {
-    keySize: 256 / 32,
-    iterations: 100000,
-    hasher: CryptoJS.algo.SHA256
-  });
-  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), key, { iv });
-
-  return {
-    format: "security-session-tool/aes",
-    version: 2,
-    algorithm: "AES-256-CBC/PBKDF2-SHA256/100000",
-    createdAt: new Date().toISOString(),
-    salt: salt.toString(),
-    iv: iv.toString(),
-    ciphertext: encrypted.ciphertext.toString(CryptoJS.enc.Base64)
-  };
+function decryptEncryptedSessionBundle(bundle, password) {
+  if (!bundle || !bundle.ciphertext || !bundle.salt || !bundle.iv) throw new Error("Missing data");
+  const salt = CryptoJS.enc.Hex.parse(bundle.salt);
+  const iv = CryptoJS.enc.Hex.parse(bundle.iv);
+  const key = CryptoJS.PBKDF2(password, salt, { keySize: 256 / 32, iterations: 100000, hasher: CryptoJS.algo.SHA256 });
+  const decrypted = CryptoJS.AES.decrypt({ ciphertext: CryptoJS.enc.Base64.parse(bundle.ciphertext) }, key, { iv });
+  const plaintext = decrypted.toString(CryptoJS.enc.Utf8);
+  if (!plaintext) throw new Error("Fail");
+  return JSON.parse(plaintext);
 }
 
-function decryptEncryptedSessionBundle(bundle, password) {
-  if (!bundle || !bundle.ciphertext || !bundle.salt || !bundle.iv) {
-    throw new Error("Missing ciphertext");
+async function handleInitializeNew() {
+  const name = (document.getElementById("initClientName").value || "").trim();
+  const pass = (document.getElementById("initPassword").value || "").trim();
+  const confirm = (document.getElementById("initConfirm").value || "").trim();
+
+  if (!name) return showStatus("Client name is required.", "error");
+  if (!pass) return showStatus("Session password is required.", "error");
+  if (pass !== confirm) return showStatus("Passwords do not match.", "error");
+
+  const salt = CryptoJS.lib.WordArray.random(128 / 8);
+  appState.sessionKey = CryptoJS.PBKDF2(pass, salt, { keySize: 256 / 32, iterations: 100000, hasher: CryptoJS.algo.SHA256 });
+  appState.sessionSalt = salt.toString(CryptoJS.enc.Hex);
+  appState.sessionCreatedAt = new Date().toISOString();
+  appState.sessionUpdatedAt = appState.sessionCreatedAt;
+  
+  const safeName = name.replace(/\s+/g, "-").toLowerCase();
+  const dateStr = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 16);
+  appState.sessionFilename = `security-recovery-${safeName}-${dateStr}.json`;
+  
+  // Store the client name for display
+  appState.values["general-display-client-name"] = name;
+
+  const success = await handleSave();
+  if (success) {
+    setSessionState("saved");
+    showStatus("New session file initialized and saved.", "success");
   }
+}
+
+async function handleUnlock() {
+  const pass = document.getElementById("unlockPassword").value;
+  if (!pass) return showStatus("Password is required.", "error");
 
   try {
-    const salt = CryptoJS.enc.Hex.parse(bundle.salt);
-    const iv = CryptoJS.enc.Hex.parse(bundle.iv);
-    const key = CryptoJS.PBKDF2(password, salt, {
-      keySize: 256 / 32,
-      iterations: 100000,
-      hasher: CryptoJS.algo.SHA256
-    });
-    const cipherParams = CryptoJS.lib.CipherParams.create({
-      ciphertext: CryptoJS.enc.Base64.parse(bundle.ciphertext)
-    });
-    const decrypted = CryptoJS.AES.decrypt(cipherParams, key, { iv });
-    const plaintext = decrypted.toString(CryptoJS.enc.Utf8);
-    if (!plaintext) {
-      throw new Error("Decryption failed");
-    }
-
-    return JSON.parse(plaintext);
-  } catch (error) {
-    throw new Error("Decryption failed");
+    const payload = decryptEncryptedSessionBundle(appState._loadedFileData, pass);
+    const salt = CryptoJS.enc.Hex.parse(appState._loadedFileData.salt);
+    appState.sessionKey = CryptoJS.PBKDF2(pass, salt, { keySize: 256 / 32, iterations: 100000, hasher: CryptoJS.algo.SHA256 });
+    appState.sessionSalt = appState._loadedFileData.salt;
+    appState.values = payload.values || {};
+    appState.tableRows = payload.tableRows || {};
+    appState.sessionCreatedAt = payload.createdAt || appState._loadedFileData.createdAt;
+    appState.sessionUpdatedAt = payload.updatedAt || appState._loadedFileData.updatedAt;
+    
+    document.getElementById("unlockOverlay").classList.add("hidden");
+    renderForm();
+    setModified(false);
+    setSessionState("saved");
+    showStatus("Session unlocked.", "success");
+  } catch (e) {
+    showStatus("Incorrect password.", "error");
   }
 }
 
-function generateSessionFilename() {
-  // If filename already stored for this session, reuse it
-  if (appState.sessionFilename) {
-    return appState.sessionFilename;
-  }
-  
-  // Generate filename for first time
-  const clientName = (appState.values["general-client-name"] || "recovery-kit").replace(/\s+/g, "-").toLowerCase();
-  const dateStr = appState.sessionStartDate || (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-  })();
-  const filename = `security-recovery-${clientName}-${dateStr}.json`;
-  
-  // Store it so future saves use the same filename
-  appState.sessionFilename = filename;
-  return filename;
-}
-
-function saveEncryptedSession() {
-  let key = appState.sessionKey;
-  let salt = appState.sessionSalt;
-
-  // If no session started, prompt for session password first
-  if (!key) {
-    const password = window.prompt("Create a session password for this file export:");
-    if (!password) {
-      showStatus("Save canceled. Password is required.", "info");
-      return;
-    }
-
-    const confirm = window.prompt("Confirm session password:");
-    if (confirm === null || confirm !== password) {
-      showStatus("Passwords do not match. Refresh to try again.", "error");
-      return;
-    }
-
-    // Generate salt and derive key
-    const saltWordArray = CryptoJS.lib.WordArray.random(128 / 8);
-    salt = saltWordArray.toString(CryptoJS.enc.Hex);
-    key = CryptoJS.PBKDF2(password, saltWordArray, {
-      keySize: 256 / 32,
-      iterations: 100000,
-      hasher: CryptoJS.algo.SHA256
-    });
-
-    appState.sessionKey = key;
-    appState.sessionSalt = salt;
-  }
-
-  // Create encrypted bundle for file export
+async function handleSave() {
+  if (!appState.sessionKey) return false;
+  appState.sessionUpdatedAt = new Date().toISOString();
   const iv = CryptoJS.lib.WordArray.random(128 / 8);
-  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(exportPayload()), key, { iv });
+  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(exportPayload()), appState.sessionKey, { iv });
 
   const output = {
     format: "personal-security-recovery-kit",
     version: 2,
     algorithm: "AES-256-CBC/PBKDF2-SHA256/100000",
-    createdAt: new Date().toISOString(),
-    salt: CryptoJS.enc.Hex.parse(salt).toString(),
+    createdAt: appState.sessionCreatedAt,
+    updatedAt: appState.sessionUpdatedAt,
+    salt: appState.sessionSalt,
     iv: iv.toString(),
     ciphertext: encrypted.ciphertext.toString(CryptoJS.enc.Base64)
   };
 
-  const blob = new Blob([JSON.stringify(output, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = generateSessionFilename();
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+  const content = JSON.stringify(output, null, 2);
+  
+  if (window.showSaveFilePicker) {
+    try {
+      if (!appState.fileHandle) {
+        appState.fileHandle = await window.showSaveFilePicker({
+          suggestedName: appState.sessionFilename,
+          types: [{ description: "JSON Session File", accept: { "application/json": [".json"] } }]
+        });
+      }
+      const writable = await appState.fileHandle.createWritable();
+      await writable.write(content);
+      await writable.close();
+      appState.sessionFilename = appState.fileHandle.name;
+      setModified(false);
+      updateMetadataDisplay();
+      return true;
+    } catch (e) { if (e.name === "AbortError") return false; }
+  }
 
-  showStatus("Encrypted file saved. Your session is still active.", "success");
+  // Fallback
+  const blob = new Blob([content], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = appState.sessionFilename; a.click();
+  URL.revokeObjectURL(url);
+  setModified(false);
+  updateMetadataDisplay();
+  return true;
 }
 
-function loadEncryptedSession(file) {
-  const reader = new FileReader();
-  reader.onload = () => {
+async function handleOpen() {
+  if (window.showOpenFilePicker) {
     try {
-      const parsed = JSON.parse(String(reader.result || "{}"));
-
-      const password = window.prompt("Enter password to decrypt this session file:");
-      if (!password) {
-        showStatus("Load canceled. Password is required.", "info");
-        return;
-      }
-
-      const payload = decryptEncryptedSessionBundle(parsed, password);
-      appState.values = payload.values || {};
-      appState.tableRows = payload.tableRows || {};
-      
-      // If no session key yet, establish one from the loaded file
-      if (!appState.sessionKey) {
-        const salt = CryptoJS.enc.Hex.parse(parsed.salt);
-        const key = CryptoJS.PBKDF2(password, salt, {
-          keySize: 256 / 32,
-          iterations: 100000,
-          hasher: CryptoJS.algo.SHA256
-        });
-        appState.sessionKey = key;
-        appState.sessionSalt = parsed.salt;
-      }
-
-      // Store filename for consistent saves
+      const [handle] = await window.showOpenFilePicker({ types: [{ description: "JSON Session File", accept: { "application/json": [".json"] } }] });
+      const file = await handle.getFile();
+      const content = await file.text();
+      appState.fileHandle = handle;
       appState.sessionFilename = file.name;
-      
-      ensureDefaults();
-      renderForm();
-      autoSave();
-      showStatus("Encrypted session loaded and decrypted. Future changes auto-save.", "success");
-    } catch (error) {
-      showStatus("Unable to decrypt or parse the session file. Verify password and file integrity.", "error");
-    }
-  };
+      appState._loadedFileData = JSON.parse(content);
+      document.getElementById("unlockOverlay").classList.remove("hidden");
+      document.getElementById("unlockFileLabel").textContent = `File: ${file.name}`;
+      return;
+    } catch (e) { if (e.name === "AbortError") return; }
+  }
 
-  reader.onerror = () => {
-    showStatus("Unable to read the selected file.", "error");
+  // Fallback
+  const input = document.createElement("input");
+  input.type = "file"; input.accept = ".json";
+  input.onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      appState.sessionFilename = file.name;
+      appState._loadedFileData = JSON.parse(reader.result);
+      document.getElementById("unlockOverlay").classList.remove("hidden");
+      document.getElementById("unlockFileLabel").textContent = `File: ${file.name}`;
+    };
+    reader.readAsText(file);
   };
-
-  reader.readAsText(file);
+  input.click();
 }
 
 function buildPrintView() {
   const printView = document.getElementById("printView");
-  printView.innerHTML = "";
-
-  const heading = document.createElement("h1");
-  heading.className = "mb-2 text-2xl font-bold";
-  heading.textContent = "Personal Security Recovery Kit - Hard Copy";
-  printView.appendChild(heading);
-
-  const stamp = document.createElement("p");
-  stamp.className = "mb-6 text-sm";
-  stamp.textContent = `Printed: ${new Date().toLocaleString()}`;
-  printView.appendChild(stamp);
+  printView.innerHTML = `
+    <h1 class=\"text-2xl font-bold mb-2\">Personal Security Recovery Kit</h1>
+    <p class=\"text-sm text-slate-500 mb-6\">
+      Printed: ${new Date().toLocaleString()} | Created: ${new Date(appState.sessionCreatedAt).toLocaleString()} | Saved: ${new Date(appState.sessionUpdatedAt).toLocaleString()}
+    </p>
+  `;
 
   appState.schema.groups.forEach((group) => {
     const groupWrap = document.createElement("section");
     groupWrap.className = "mb-6";
-
-    const groupTitle = document.createElement("h2");
-    groupTitle.className = "mb-3 border-b border-slate-300 pb-1 text-xl font-semibold";
-    groupTitle.textContent = group.title;
-    groupWrap.appendChild(groupTitle);
+    groupWrap.innerHTML = `<h2 class=\"text-xl font-bold border-b pb-1 mb-3\">${group.title}</h2>`;
 
     group.sections.forEach((section) => {
       const sectionWrap = document.createElement("article");
       sectionWrap.className = "mb-4";
-      const sectionTitle = document.createElement("h3");
-      sectionTitle.className = "mb-2 text-lg font-semibold";
-      sectionTitle.textContent = section.title;
-      sectionWrap.appendChild(sectionTitle);
-
+      sectionWrap.innerHTML = `<h3 class=\"text-lg font-semibold mb-2\">${section.title}</h3>`;
       const list = document.createElement("ul");
       list.className = "list-none space-y-1";
-      let hasRows = false;
+      let hasContent = false;
 
       section.fields.forEach((field) => {
-        const value = (appState.values[field.id] || "").trim();
-        if (!value) return;
-        hasRows = true;
-        const item = document.createElement("li");
-        item.textContent = `${field.label}: ${value}`;
-        list.appendChild(item);
+        const val = (appState.values[field.id] || "").trim();
+        if (!val) return;
+        hasContent = true;
+        const li = document.createElement("li");
+        li.innerHTML = `<strong>${field.label}:</strong> ${val}`;
+        list.appendChild(li);
       });
 
-      if (hasRows) {
-        sectionWrap.appendChild(list);
-      }
+      if (hasContent) sectionWrap.appendChild(list);
 
       if (section.table) {
         const rows = appState.tableRows[section.table.id] || [];
-        rows.forEach((row, rowIndex) => {
-          const values = section.table.columns.map((_, colIndex) => (row[colIndex] || "").trim());
-          if (!values.some(Boolean)) return;
-          const rowHeader = document.createElement("p");
-          rowHeader.className = "mt-2 text-sm font-semibold";
-          rowHeader.textContent = `Row ${rowIndex + 1}`;
-          sectionWrap.appendChild(rowHeader);
-          const rowList = document.createElement("ul");
-          rowList.className = "mb-2 list-none space-y-1";
-          section.table.columns.forEach((column, colIndex) => {
-            if (!values[colIndex]) return;
-            const rowItem = document.createElement("li");
-            rowItem.textContent = `${column}: ${values[colIndex]}`;
-            rowList.appendChild(rowItem);
+        rows.forEach((row, i) => {
+          const vals = section.table.columns.map((_, j) => (row[j] || "").trim());
+          if (!vals.some(Boolean)) return;
+          const head = document.createElement("p");
+          head.className = "mt-2 text-sm font-bold";
+          head.textContent = `Row ${i + 1}`;
+          sectionWrap.appendChild(head);
+          const rlist = document.createElement("ul");
+          section.table.columns.forEach((col, j) => {
+            if (!vals[j]) return;
+            const rli = document.createElement("li");
+            rli.innerHTML = `<strong>${col}:</strong> ${vals[j]}`;
+            rlist.appendChild(rli);
           });
-          sectionWrap.appendChild(rowList);
+          sectionWrap.appendChild(rlist);
         });
       }
 
-      if (sectionWrap.children.length > 1) {
-        groupWrap.appendChild(sectionWrap);
-      }
+      if (sectionWrap.children.length > 1) groupWrap.appendChild(sectionWrap);
     });
-
-    if (groupWrap.children.length > 1) {
-      printView.appendChild(groupWrap);
-    }
+    if (groupWrap.children.length > 1) printView.appendChild(groupWrap);
   });
-}
-
-function clearAllData() {
-  if (!window.confirm("Clear all in-memory form data? This cannot be undone.")) {
-    return;
-  }
-  appState.values = {};
-  appState.tableRows = {};
-  appState.sessionKey = null;
-  appState.sessionSalt = null;
-  appState.sessionFilename = null;
-  appState.sessionStartDate = null;
-  autoSaveTimer = null;
-  sessionStorage.removeItem("security-session-draft");
-  sessionStorage.removeItem("security-session-filename");
-  document.getElementById("sessionForm").innerHTML = "";
-  startSession();
 }
 
 function bindEvents() {
-  document.getElementById("saveButton").addEventListener("click", saveEncryptedSession);
-  document.getElementById("loadButton").addEventListener("click", () => document.getElementById("loadInput").click());
-  document.getElementById("printButton").addEventListener("click", () => {
-    buildPrintView();
-    window.print();
+  document.getElementById("startNewBtn").addEventListener("click", handleInitializeNew);
+  document.getElementById("loadExistingBtn").addEventListener("click", handleOpen);
+  document.getElementById("unlockBtn").addEventListener("click", handleUnlock);
+  document.getElementById("unlockCancelBtn").addEventListener("click", () => location.reload());
+  document.getElementById("saveButton").addEventListener("click", handleSave);
+  document.getElementById("printButton").addEventListener("click", () => { buildPrintView(); window.print(); });
+  document.getElementById("closeButton").addEventListener("click", () => {
+    if (appState.isModified && !confirm("Unsaved changes will be lost. Close anyway?")) return;
+    location.reload();
   });
-  document.getElementById("clearButton").addEventListener("click", clearAllData);
-  document.getElementById("loadInput").addEventListener("change", (event) => {
-    const [file] = event.target.files || [];
-    if (file) {
-      loadEncryptedSession(file);
+  window.addEventListener("beforeunload", (e) => {
+    if (appState.isModified) {
+      e.preventDefault();
+      e.returnValue = "";
     }
-    event.target.value = "";
   });
-  window.addEventListener("beforeprint", buildPrintView);
 }
 
 async function initialize() {
   try {
-    if (!window.APP_SCHEMA) {
-      throw new Error("APP_SCHEMA is not available");
-    }
+    if (!window.APP_SCHEMA) throw new Error("Schema missing");
     appState.schema = JSON.parse(JSON.stringify(window.APP_SCHEMA));
+    ensureDefaults();
     bindEvents();
-    
-    // Skip startSession() in test environment (mocha will handle setup in beforeEach)
-    if (typeof mocha !== 'undefined' && mocha.suite) {
-      // Running tests; tests handle form setup in beforeEach
-    } else {
-      // Normal execution; start the session with password prompt
-      startSession();
-    }
-  } catch (error) {
-    showStatus("Failed to initialize app. Ensure js/schema.js is loaded and valid.", "error");
-  }
+    renderForm();
+    setSessionState("setup");
+  } catch (e) { showStatus("Init failed.", "error"); }
 }
 
 window.__SESSION_TOOL__ = {
-  get state() {
-    // Provide limited state for testing - exclude sensitive sessionKey/sessionSalt
-    return {
-      values: appState.values,
-      tableRows: appState.tableRows,
-      schema: appState.schema
-    };
-  },
-  exportPayload,
-  createEncryptedSessionBundle,
-  decryptEncryptedSessionBundle,
-  saveEncryptedSession,
-  loadEncryptedSession,
-  clearAllData,
-  buildPrintView,
-  renderForm,
-  ensureDefaults
+  get state() { return { values: appState.values, tableRows: appState.tableRows, schema: appState.schema }; },
+  exportPayload, ensureDefaults
 };
 
 window.sessionToolReady = initialize();

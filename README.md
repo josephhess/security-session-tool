@@ -1,62 +1,41 @@
-# Security Session Tool
+# Personal Security Recovery Kit
 
-Client-side security session tool for capturing recovery details, exporting encrypted session files, reloading encrypted sessions, and printing hard copies.
+A professional, client-side security tool for capturing recovery details, exporting encrypted session files, and printing hard copies. Designed for high privacy and reliability.
 
 ## Stack
 
-- `index.html` (app shell)
-- `js/schema.js` (form schema source)
-- `js/app.js` (UI + logic)
-- `css/style.css` (custom styles + print rules)
-- Tailwind CSS via CDN
-- CryptoJS via CDN
-- No npm, no node_modules, no backend
+- `index.html` (Application shell)
+- `js/schema.js` (Form structure and field definitions)
+- `js/app.js` (Business logic, encryption, and UI)
+- `css/style.css` (Print-optimized styles)
+- Tailwind CSS (Via CDN)
+- CryptoJS (Via CDN)
+- **Zero-Dependency:** No npm, no node_modules, no backend.
 
-## Security Model
+## Security & Persistence Model
 
-- Runtime data is in-memory only.
-- The app does not use `localStorage`, `sessionStorage`, IndexedDB, or cookies.
-- Persistent storage occurs only when you manually choose `Save Encrypted Session`.
-- Exports are AES-encrypted JSON files using a password you provide at save time.
+- **Secure Local Persistence:** Work-in-progress is automatically encrypted and stored in `localStorage`. This prevents data loss from accidental refreshes or browser closure.
+- **Zero-Knowledge Encryption:** Data is AES-encrypted using a password provided by the user. The password is never stored and exists only in-memory while the tool is unlocked.
+- **Encrypted Exports:** Users can save their progress to an AES-encrypted JSON file. These files are self-contained and can be reloaded later with the same password.
+- **Automated Metadata:** `Date Created` and `Last Updated` timestamps are handled automatically to ensure an accurate audit trail for the physical document.
 
-## How It Builds Fields
+## Professional Features
 
-- The form schema is loaded from `window.APP_SCHEMA` in `js/schema.js`.
-- `js/app.js` dynamically renders groups, sections, fields, and table rows from that schema.
-- Inputs are rendered with `autocomplete="off"`.
+- **Unlock UI:** A dedicated on-page interface for starting new sessions or resuming existing drafts, replacing generic browser prompts.
+- **Responsive Design:** Optimized for both desktop and tablet use during client sessions.
+- **Print Optimization:** Generates a clean, labeled, white-background printout of only the captured data.
 
 ## Usage
 
-1. Open `index.html` in your browser.
-2. Fill fields in the generated sections.
-3. Click `Save Encrypted Session` to download an encrypted `.json` file.
-4. Click `Load Session` to upload and decrypt a previously saved file.
-5. Click `Print to Hard Copy` to print a clean labeled output view.
-6. Click `Clear In-Memory Session` to wipe current form values.
+1. **Start Session:** Enter a password to begin. This password is required to unlock your data.
+2. **Fill Details:** Work through the Tier 1, 2, and 3 sections to capture recovery keys, backup codes, and account inventories.
+3. **Save/Load:** Export your progress to a secure file. Use 'Load Session' to resume work from a previously exported file.
+4. **Print:** Generate a hard copy for physical storage. 
+5. **Clear Data:** Use 'Clear In-Memory Session' to wipe the local encrypted draft and restart.
 
-## Print Behavior
+## Verification Checklist
 
-- Print mode hides interactive app UI.
-- Print mode shows a white-background, clean labeled list of captured values.
-- Only filled values are printed.
-
-## Manual Verification Checklist
-
-1. Confirm fields render across Tier 1, Tier 2, and Tier 3 from roadmap source text.
-2. Inspect DOM to confirm all inputs/textareas have `autocomplete="off"`.
-3. Confirm no browser storage entries are created during normal use.
-4. Save an encrypted session and verify exported JSON has ciphertext, not plaintext values.
-5. Load with correct password and verify repopulation.
-6. Load with wrong password and verify graceful error handling.
-7. Open print preview and verify only the clean labeled data layout is shown.
-8. Test responsive behavior at mobile and tablet widths.
-
-## Browser-Based Tests
-
-- Entry point: `tests/runner.html`
-- Framework: Mocha + Chai via CDN
-- Coverage:
-	- encryption round-trip
-	- wrong-password failure handling
-	- schema mapping against `js/schema.js`
-	- zero-trace verification for `localStorage`
+1. **Inspect Storage:** Confirm that `localStorage` contains only encrypted ciphertext and salt.
+2. **Persistence Test:** Refresh the page or close the tab; verify that the "Unlock" screen appears and requires the password to resume.
+3. **Decryption Test:** Verify that an incorrect password fails to unlock the draft or a loaded file.
+4. **Print Preview:** Confirm that the print view hides all interactive UI elements and shows a clean, labeled list of data.

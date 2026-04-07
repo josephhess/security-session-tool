@@ -9,33 +9,107 @@
 	<link rel="stylesheet" href="./css/style.css">
 </head>
 <body class="bg-slate-100 text-slate-900">
-	<div id="app" class="min-h-screen">
+	<div id="app" class="min-h-screen pb-12">
 		<header class="bg-slate-900 text-white no-print">
-			<div class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-				<h1 class="text-xl font-bold sm:text-2xl">Personal Security Recovery Kit</h1>
-				<p class="mt-1 text-sm text-slate-300">Client-side only, in-memory data handling, encrypted export/import.</p>
+			<div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-6 sm:px-6 lg:px-8">
+				<div>
+					<h1 class="text-xl font-bold sm:text-2xl">Personal Security Recovery Kit</h1>
+				</div>
+				<div id="saveIndicator" class="hidden items-center gap-2 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-400">
+					<span class="relative flex h-2 w-2">
+						<span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
+						<span class="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
+					</span>
+					Unsaved Changes
+				</div>
 			</div>
 		</header>
 
 		<main class="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
-			<section class="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">
-				<p class="text-sm font-semibold">Security notice</p>
-				<p class="mt-1 text-sm">This page handles highly sensitive account recovery details. Data remains in memory only unless you intentionally export an encrypted session file.</p>
-			</section>
+			<!-- Session Box - Three States: setup, saved, unsaved -->
+			<div id="sessionBox" data-state="setup" class="no-print mb-8 rounded-xl border shadow-sm transition-all">
+				<!-- State: setup (default) -->
+				<div data-session-state="setup" class="block space-y-4 border-slate-300 bg-white p-6">
+					<h2 class="text-lg font-bold">Personal Security Recovery Kit</h2>
+					<p class="text-sm text-slate-600">Create a new session file or open an existing one to begin.</p>
+					
+					<div class="space-y-3">
+						<input id="initClientName" type="text" placeholder="Client name" autocomplete="off" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200">
+						<input id="initPassword" type="password" placeholder="Session password" autocomplete="off" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200">
+						<input id="initConfirm" type="password" placeholder="Confirm password" autocomplete="off" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200">
+					</div>
 
-			<section class="no-print mb-6 rounded-xl border border-slate-300 bg-white p-4 shadow-sm">
-				<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-					<button id="saveButton" type="button" class="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800">Save Encrypted Session</button>
-					<button id="loadButton" type="button" class="w-full rounded-lg bg-slate-700 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-600">Load Session</button>
-					<button id="printButton" type="button" class="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-600">Print to Hard Copy</button>
-					<button id="clearButton" type="button" class="w-full rounded-lg bg-rose-700 px-4 py-3 text-sm font-semibold text-white hover:bg-rose-600">Clear In-Memory Session</button>
+					<div class="grid gap-3 sm:grid-cols-2">
+						<button id="startNewBtn" type="button" class="w-full rounded-lg bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800">Create New File</button>
+						<button id="loadExistingBtn" type="button" class="w-full rounded-lg border-2 border-slate-200 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">Open Existing File</button>
+					</div>
+
+					<div id="initStatus" class="hidden rounded-lg border p-3 text-sm"></div>
 				</div>
-				<input id="loadInput" type="file" accept=".json,application/json" class="hidden" autocomplete="off">
+
+				<!-- State: saved and unsaved (shared summary section) -->
+				<div data-session-state="saved unsaved" class="hidden space-y-4 p-6" id="sessionSummary">
+					<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+						<div>
+							<p class="text-xs font-semibold text-slate-600 uppercase tracking-widest">Client Name</p>
+							<p class="mt-1 text-sm font-semibold text-slate-900" id="savedClientName">—</p>
+						</div>
+						<div>
+							<p class="text-xs font-semibold text-slate-600 uppercase tracking-widest">Filename</p>
+							<p class="mt-1 text-sm font-semibold text-slate-900" id="summaryFilename">No file opened</p>
+						</div>
+						<div id="createdDisplay" class="hidden">
+							<p class="text-xs font-semibold text-slate-600 uppercase tracking-widest">Created</p>
+							<p class="mt-1 text-sm font-semibold text-slate-900"><span class="text-slate-900">—</span></p>
+						</div>
+						<div id="updatedDisplay" class="hidden">
+							<p class="text-xs font-semibold text-slate-600 uppercase tracking-widest">Last Saved</p>
+							<p class="mt-1 text-sm font-semibold text-slate-900"><span class="text-slate-900">—</span></p>
+						</div>
+					</div>
+
+					<div class="grid gap-3 sm:grid-cols-3">
+						<button id="saveButton" type="button" class="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800 focus:ring-4 focus:ring-slate-200">Save</button>
+						<button id="printButton" type="button" class="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-600 focus:ring-4 focus:ring-emerald-200">Print</button>
+						<button id="closeButton" type="button" class="w-full rounded-lg border-2 border-slate-200 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">Close</button>
+					</div>
+
+					<div id="saveIndicator" class="hidden items-center gap-2 rounded-full bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-400">
+						<span class="relative flex h-2 w-2">
+							<span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
+							<span class="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
+						</span>
+						Unsaved changes
+					</div>
+				</div>
+			</div>
+
+
+			<!-- Unlock View (Overlay-style but for file opening) -->
+			<section id="unlockOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/90 p-4 no-print">
+				<div class="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
+					<h2 class="mb-2 text-2xl font-bold text-slate-900">Unlock File</h2>
+					<p id="unlockFileLabel" class="mb-8 text-sm text-slate-600 font-mono text-xs truncate"></p>
+					
+					<div class="space-y-4">
+						<div>
+							<label for="unlockPassword" class="mb-1 block text-sm font-semibold text-slate-800">Enter Password</label>
+							<input id="unlockPassword" type="password" class="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200" placeholder="••••••••">
+						</div>
+						<button id="unlockBtn" class="w-full rounded-lg bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800">Unlock Session</button>
+						<button id="unlockCancelBtn" class="w-full rounded-lg text-sm font-semibold text-slate-500 hover:text-slate-700">Cancel</button>
+					</div>
+					<div id="unlockStatus" class="mt-6 hidden rounded-lg border border-rose-300 bg-rose-50 p-4 text-xs text-rose-800"></div>
+				</div>
 			</section>
 
 			<div id="status" class="no-print mb-4 hidden rounded-lg border p-3 text-sm"></div>
 
-			<form id="sessionForm" autocomplete="off" class="space-y-6"></form>
+			<!-- Locked form content wrapper -->
+			<div id="formContent" class="locked">
+				<!-- Main Form -->
+				<form id="sessionForm" autocomplete="off" class="space-y-6"></form>
+			</div>
 		</main>
 	</div>
 

@@ -2,6 +2,53 @@
   color-scheme: light;
 }
 
+#formContent.locked {
+  opacity: 0.4;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Session Box state styling */
+#sessionBox [data-session-state="setup"] {
+  display: block;
+}
+
+#sessionBox [data-session-state="saved unsaved"] {
+  display: none;
+}
+
+#sessionBox[data-state="setup"] [data-session-state="setup"] {
+  display: block;
+}
+
+#sessionBox[data-state="setup"] [data-session-state="saved unsaved"] {
+  display: none;
+}
+
+#sessionBox[data-state="saved"] [data-session-state="setup"] {
+  display: none;
+}
+
+#sessionBox[data-state="saved"] [data-session-state="saved unsaved"] {
+  display: block;
+  border-color: #d1fae5;
+  background-color: #f0fdf4;
+  border-width: 1px;
+  border-radius: 0.75rem;
+}
+
+#sessionBox[data-state="unsaved"] [data-session-state="setup"] {
+  display: none;
+}
+
+#sessionBox[data-state="unsaved"] [data-session-state="saved unsaved"] {
+  display: block;
+  border-color: #fed7aa;
+  background-color: #fffbeb;
+  border-width: 1px;
+  border-radius: 0.75rem;
+}
+
 @media print {
   body {
     background: #ffffff !important;
