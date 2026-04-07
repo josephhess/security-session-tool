@@ -70,11 +70,13 @@ describe('Security Session Tool', () => {
     it('does not save and shows an error when passwords do not match', () => {
       let promptCount = 0;
       const originalPrompt = window.prompt;
+      const originalAlert = window.alert;
       const originalCreateObjectURL = URL.createObjectURL;
       let downloadAttempted = false;
 
       try {
         window.prompt = () => promptCount++ === 0 ? 'Password A' : 'Password B';
+        window.alert = () => {}; // Mock alert
         URL.createObjectURL = () => { downloadAttempted = true; return 'blob:test'; };
 
         window.__SESSION_TOOL__.saveEncryptedSession();
@@ -84,6 +86,7 @@ describe('Security Session Tool', () => {
         expect(status.textContent).to.include('do not match');
       } finally {
         window.prompt = originalPrompt;
+        window.alert = originalAlert;
         URL.createObjectURL = originalCreateObjectURL;
       }
     });
@@ -126,6 +129,40 @@ describe('Security Session Tool', () => {
       } finally {
         window.prompt = originalPrompt;
         URL.createObjectURL = originalCreateObjectURL;
+      }
+    });
+
+    it('reuses session password on subsequent saves without re-prompting', () => {
+      let promptCount = 0;
+      const originalPrompt = window.prompt;
+      const originalCreateObjectURL = URL.createObjectURL;
+      const originalRevokeObjectURL = URL.revokeObjectURL;
+      const originalClick = HTMLAnchorElement.prototype.click;
+
+      try {
+        let promptCount = 0;
+        window.prompt = () => {
+          promptCount++;
+          return 'TestPassword123';
+        };
+        URL.createObjectURL = () => 'blob:test';
+        URL.revokeObjectURL = () => {};
+        HTMLAnchorElement.prototype.click = () => {};
+
+        // First save - prompts for password (via fallback if sessionKey is null)
+        window.__SESSION_TOOL__.saveEncryptedSession();
+        const promptsAfterFirstSave = promptCount;
+        expect(promptsAfterFirstSave).to.be.greaterThan(0);
+
+        // Second save - should not prompt again (reuses established sessionKey)
+        window.__SESSION_TOOL__.saveEncryptedSession();
+        const promptsAfterSecondSave = promptCount;
+        expect(promptsAfterSecondSave).to.equal(promptsAfterFirstSave);
+      } finally {
+        window.prompt = originalPrompt;
+        URL.createObjectURL = originalCreateObjectURL;
+        URL.revokeObjectURL = originalRevokeObjectURL;
+        HTMLAnchorElement.prototype.click = originalClick;
       }
     });
   });
@@ -186,6 +223,84 @@ describe('Security Session Tool', () => {
       
       expect(pickerShowCalled).to.be.true;
       created.showPicker = originalShowPicker;
+    });
+
+    it('renders password manager as a select field', () => {
+      const pmSelect = document.getElementById('tier1-password-manager-name');
+      
+      expect(pmSelect).to.exist;
+      expect(pmSelect.tagName.toLowerCase()).to.equal('select');
+      expect(pmSelect.options.length).to.be.greaterThan(0);
+    });
+
+    it('includes all password manager options in select', () => {
+      const pmSelect = document.getElementById('tier1-password-manager-name');
+      const options = Array.from(pmSelect.options).map(o => o.value).filter(Boolean);
+      const expectedOptions = ['1Password', 'Bitwarden', 'ProtonPass', 'Dashlane', 'NordPass', 'Google', 'Samsung', 'Apple', 'Other'];
+      
+      expect(options).to.deep.equal(expectedOptions);
+    });
+
+    it('shows custom password manager field when "Other" is selected', () => {
+      const pmSelect = document.getElementById('tier1-password-manager-name');
+      const customField = document.getElementById('tier1-password-manager-other-name-wrapper');
+      
+      pmSelect.value = 'Other';
+      pmSelect.dispatchEvent(new Event('change'));
+      window.__SESSION_TOOL__.renderForm();
+      
+      const updatedCustomField = document.getElementById('tier1-password-manager-other-name-wrapper');
+      expect(updatedCustomField).to.exist;
+      expect(updatedCustomField.style.display).to.not.equal('none');
+    });
+
+    it('hides custom password manager field when non-"Other" option is selected', () => {
+      const pmSelect = document.getElementById('tier1-password-manager-name');
+      
+      pmSelect.value = '1Password';
+      pmSelect.dispatchEvent(new Event('change'));
+      window.__SESSION_TOOL__.renderForm();
+      
+      const customField = document.getElementById('tier1-password-manager-other-name-wrapper');
+      expect(customField.style.display).to.equal('none');
+    });
+
+    it('renders primary email provider as a select field', () => {
+      const providerSelect = document.getElementById('tier1-primary-email-provider');
+      
+      expect(providerSelect).to.exist;
+      expect(providerSelect.tagName.toLowerCase()).to.equal('select');
+    });
+
+    it('includes all email provider options', () => {
+      const providerSelect = document.getElementById('tier1-primary-email-provider');
+      const options = Array.from(providerSelect.options).map(o => o.value).filter(Boolean);
+      const expectedOptions = ['Gmail', 'Outlook', 'Apple/iCloud', 'ProtonMail', 'Yahoo', 'Other'];
+      
+      expect(options).to.deep.equal(expectedOptions);
+    });
+
+    it('shows custom email provider field when "Other" is selected', () => {
+      const providerSelect = document.getElementById('tier1-primary-email-provider');
+      
+      providerSelect.value = 'Other';
+      providerSelect.dispatchEvent(new Event('change'));
+      window.__SESSION_TOOL__.renderForm();
+      
+      const customField = document.getElementById('tier1-primary-email-provider-other-wrapper');
+      expect(customField).to.exist;
+      expect(customField.style.display).to.not.equal('none');
+    });
+
+    it('hides custom email provider field when preset option is selected', () => {
+      const providerSelect = document.getElementById('tier1-primary-email-provider');
+      
+      providerSelect.value = 'Gmail';
+      providerSelect.dispatchEvent(new Event('change'));
+      window.__SESSION_TOOL__.renderForm();
+      
+      const customField = document.getElementById('tier1-primary-email-provider-other-wrapper');
+      expect(customField.style.display).to.equal('none');
     });
   });
 

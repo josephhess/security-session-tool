@@ -1,8 +1,15 @@
 const appState = {
   schema: null,
   values: {},
-  tableRows: {}
+  tableRows: {},
+  sessionKey: null,
+  sessionSalt: null,
+  fileHandle: null,
+  sessionFilename: null,
+  sessionStartDate: null
 };
+
+let autoSaveTimer = null;
 
 function showStatus(message, kind) {
   const status = document.getElementById("status");
@@ -47,6 +54,7 @@ function ensureDefaults() {
 
 function setFieldValue(fieldId, value) {
   appState.values[fieldId] = value;
+  scheduleAutoSave();
 }
 
 function updateTableCell(tableId, rowIndex, colIndex, value) {
@@ -55,22 +63,34 @@ function updateTableCell(tableId, rowIndex, colIndex, value) {
     rows[rowIndex] = {};
   }
   rows[rowIndex][colIndex] = value;
+  scheduleAutoSave();
 }
 
 function addTableRow(tableId) {
   appState.tableRows[tableId].push({});
   renderForm();
+  scheduleAutoSave();
 }
 
 function removeTableRow(tableId, index) {
   if (appState.tableRows[tableId].length <= 1) return;
   appState.tableRows[tableId].splice(index, 1);
   renderForm();
+  scheduleAutoSave();
 }
 
 function renderField(field) {
   const wrapper = document.createElement("div");
+  wrapper.id = field.id + "-wrapper";
   wrapper.className = "rounded-lg border border-slate-200 bg-white p-3";
+
+  // Handle conditional visibility
+  if (field.showIfFieldValue) {
+    const depFieldValue = appState.values[field.showIfFieldValue.fieldId] || "";
+    if (depFieldValue !== field.showIfFieldValue.value) {
+      wrapper.style.display = "none";
+    }
+  }
 
   const label = document.createElement("label");
   label.className = "mb-1 block text-sm font-semibold text-slate-800";
@@ -85,7 +105,33 @@ function renderField(field) {
     wrapper.appendChild(hint);
   }
 
-  if (field.multiline) {
+  if (field.type === "select" && field.options) {
+    const select = document.createElement("select");
+    select.id = field.id;
+    select.className = "w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-200";
+
+    const emptyOption = document.createElement("option");
+    emptyOption.value = "";
+    emptyOption.textContent = "Select an option...";
+    select.appendChild(emptyOption);
+
+    field.options.forEach((opt) => {
+      const option = document.createElement("option");
+      option.value = opt;
+      option.textContent = opt;
+      select.appendChild(option);
+    });
+
+    // Set value AFTER options are added
+    select.value = appState.values[field.id] || "";
+
+    select.addEventListener("change", (event) => {
+      setFieldValue(field.id, event.target.value);
+      renderForm();
+    });
+
+    wrapper.appendChild(select);
+  } else if (field.multiline) {
     const textarea = document.createElement("textarea");
     textarea.id = field.id;
     textarea.rows = 3;
@@ -225,6 +271,124 @@ function renderForm() {
   });
 }
 
+function scheduleAutoSave() {
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(autoSave, 400);
+}
+
+function autoSave() {
+  if (!appState.sessionKey) {
+    return;
+  }
+
+  const payload = exportPayload();
+  const iv = CryptoJS.lib.WordArray.random(128 / 8);
+  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payload), appState.sessionKey, { iv });
+
+  const draftData = {
+    version: 1,
+    salt: appState.sessionSalt,
+    iv: iv.toString(),
+    ciphertext: encrypted.ciphertext.toString(CryptoJS.enc.Base64)
+  };
+
+  sessionStorage.setItem("security-session-draft", JSON.stringify(draftData));
+  
+  if (appState.sessionFilename) {
+    sessionStorage.setItem("security-session-filename", appState.sessionFilename);
+  }
+}
+
+function startSession() {
+  const draftJson = sessionStorage.getItem("security-session-draft");
+
+  if (draftJson) {
+    // Draft exists - offer to resume
+    const resumePassword = window.prompt("Resume your previous session? Enter your session password:");
+
+    if (resumePassword === null) {
+      // User canceled - offer to start fresh
+      const startFresh = window.confirm("Start a new session? Your previous draft will be cleared.");
+      if (!startFresh) {
+        showStatus("Session not started.", "info");
+        return;
+      }
+      // Clear draft and proceed to new session flow
+      sessionStorage.removeItem("security-session-draft");
+    } else {
+      // User provided password - attempt to decrypt draft
+      try {
+        const draft = JSON.parse(draftJson);
+        const salt = CryptoJS.enc.Hex.parse(draft.salt);
+        const iv = CryptoJS.enc.Hex.parse(draft.iv);
+        const ciphertext = CryptoJS.enc.Base64.parse(draft.ciphertext);
+        
+        // Re-derive key with stored salt
+        const key = CryptoJS.PBKDF2(resumePassword, salt, {
+          keySize: 256 / 32,
+          iterations: 100000,
+          hasher: CryptoJS.algo.SHA256
+        });
+
+        // Attempt decryption
+        const decrypted = CryptoJS.AES.decrypt({ ciphertext: ciphertext }, key, { iv });
+        const payload = JSON.parse(decrypted.toString(CryptoJS.enc.Utf8));
+
+        // Restore state
+        appState.values = payload.values || {};
+        appState.tableRows = payload.tableRows || {};
+        appState.sessionKey = key;
+        appState.sessionSalt = draft.salt;
+
+        const storedFilename = sessionStorage.getItem("security-session-filename");
+        if (storedFilename) {
+          appState.sessionFilename = storedFilename;
+        }
+
+        ensureDefaults();
+        renderForm();
+        showStatus("Session resumed.", "success");
+        return;
+      } catch (error) {
+        showStatus("Wrong password. Refresh to try again or start a new session.", "error");
+        return;
+      }
+    }
+  }
+
+  // New session flow
+  const password = window.prompt("Create a session password. You will need this to resume if you close the tab.");
+  if (!password) {
+    showStatus("Session not started. Refresh to begin.", "info");
+    return;
+  }
+
+  const confirm = window.prompt("Confirm session password:");
+  if (confirm === null || confirm !== password) {
+    showStatus("Passwords do not match. Refresh to try again.", "error");
+    return;
+  }
+
+  // Generate salt and derive key
+  const salt = CryptoJS.lib.WordArray.random(128 / 8);
+  const key = CryptoJS.PBKDF2(password, salt, {
+    keySize: 256 / 32,
+    iterations: 100000,
+    hasher: CryptoJS.algo.SHA256
+  });
+
+  appState.sessionKey = key;
+  appState.sessionSalt = salt.toString(CryptoJS.enc.Hex);
+  appState.sessionStartDate = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  })();
+
+  ensureDefaults();
+  renderForm();
+  showStatus("Session started. Your work will be saved automatically.", "success");
+}
+
 function exportPayload() {
   return {
     version: 1,
@@ -283,36 +447,81 @@ function decryptEncryptedSessionBundle(bundle, password) {
   }
 }
 
+function generateSessionFilename() {
+  // If filename already stored for this session, reuse it
+  if (appState.sessionFilename) {
+    return appState.sessionFilename;
+  }
+  
+  // Generate filename for first time
+  const clientName = (appState.values["general-client-name"] || "recovery-kit").replace(/\s+/g, "-").toLowerCase();
+  const dateStr = appState.sessionStartDate || (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  })();
+  const filename = `security-recovery-${clientName}-${dateStr}.json`;
+  
+  // Store it so future saves use the same filename
+  appState.sessionFilename = filename;
+  return filename;
+}
+
 function saveEncryptedSession() {
-  const password = window.prompt("Enter encryption password for this session file:");
-  if (!password) {
-    showStatus("Save canceled. Password is required.", "info");
-    return;
+  let key = appState.sessionKey;
+  let salt = appState.sessionSalt;
+
+  // If no session started, prompt for session password first
+  if (!key) {
+    const password = window.prompt("Create a session password for this file export:");
+    if (!password) {
+      showStatus("Save canceled. Password is required.", "info");
+      return;
+    }
+
+    const confirm = window.prompt("Confirm session password:");
+    if (confirm === null || confirm !== password) {
+      showStatus("Passwords do not match. Refresh to try again.", "error");
+      return;
+    }
+
+    // Generate salt and derive key
+    const saltWordArray = CryptoJS.lib.WordArray.random(128 / 8);
+    salt = saltWordArray.toString(CryptoJS.enc.Hex);
+    key = CryptoJS.PBKDF2(password, saltWordArray, {
+      keySize: 256 / 32,
+      iterations: 100000,
+      hasher: CryptoJS.algo.SHA256
+    });
+
+    appState.sessionKey = key;
+    appState.sessionSalt = salt;
   }
 
-  const confirm = window.prompt("Confirm encryption password:");
-  if (confirm === null) {
-    showStatus("Save canceled.", "info");
-    return;
-  }
+  // Create encrypted bundle for file export
+  const iv = CryptoJS.lib.WordArray.random(128 / 8);
+  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(exportPayload()), key, { iv });
 
-  if (password !== confirm) {
-    showStatus("Passwords do not match. Session not saved. Try again.", "error");
-    return;
-  }
+  const output = {
+    format: "personal-security-recovery-kit",
+    version: 2,
+    algorithm: "AES-256-CBC/PBKDF2-SHA256/100000",
+    createdAt: new Date().toISOString(),
+    salt: CryptoJS.enc.Hex.parse(salt).toString(),
+    iv: iv.toString(),
+    ciphertext: encrypted.ciphertext.toString(CryptoJS.enc.Base64)
+  };
 
-  const output = createEncryptedSessionBundle(exportPayload(), password);
   const blob = new Blob([JSON.stringify(output, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `security-session-${Date.now()}.json`;
+  anchor.download = generateSessionFilename();
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
 
-  showStatus("Encrypted session downloaded successfully.", "success");
+  showStatus("Encrypted file saved. Your session is still active.", "success");
 }
 
 function loadEncryptedSession(file) {
@@ -330,9 +539,26 @@ function loadEncryptedSession(file) {
       const payload = decryptEncryptedSessionBundle(parsed, password);
       appState.values = payload.values || {};
       appState.tableRows = payload.tableRows || {};
+      
+      // If no session key yet, establish one from the loaded file
+      if (!appState.sessionKey) {
+        const salt = CryptoJS.enc.Hex.parse(parsed.salt);
+        const key = CryptoJS.PBKDF2(password, salt, {
+          keySize: 256 / 32,
+          iterations: 100000,
+          hasher: CryptoJS.algo.SHA256
+        });
+        appState.sessionKey = key;
+        appState.sessionSalt = parsed.salt;
+      }
+
+      // Store filename for consistent saves
+      appState.sessionFilename = file.name;
+      
       ensureDefaults();
       renderForm();
-      showStatus("Encrypted session loaded and decrypted.", "success");
+      autoSave();
+      showStatus("Encrypted session loaded and decrypted. Future changes auto-save.", "success");
     } catch (error) {
       showStatus("Unable to decrypt or parse the session file. Verify password and file integrity.", "error");
     }
@@ -431,9 +657,15 @@ function clearAllData() {
   }
   appState.values = {};
   appState.tableRows = {};
-  ensureDefaults();
-  renderForm();
-  showStatus("In-memory session data cleared.", "success");
+  appState.sessionKey = null;
+  appState.sessionSalt = null;
+  appState.sessionFilename = null;
+  appState.sessionStartDate = null;
+  autoSaveTimer = null;
+  sessionStorage.removeItem("security-session-draft");
+  sessionStorage.removeItem("security-session-filename");
+  document.getElementById("sessionForm").innerHTML = "";
+  startSession();
 }
 
 function bindEvents() {
@@ -460,10 +692,15 @@ async function initialize() {
       throw new Error("APP_SCHEMA is not available");
     }
     appState.schema = JSON.parse(JSON.stringify(window.APP_SCHEMA));
-    ensureDefaults();
-    renderForm();
     bindEvents();
-    showStatus("Session tool initialized from js/schema.js.", "success");
+    
+    // Skip startSession() in test environment (mocha will handle setup in beforeEach)
+    if (typeof mocha !== 'undefined' && mocha.suite) {
+      // Running tests; tests handle form setup in beforeEach
+    } else {
+      // Normal execution; start the session with password prompt
+      startSession();
+    }
   } catch (error) {
     showStatus("Failed to initialize app. Ensure js/schema.js is loaded and valid.", "error");
   }
@@ -471,7 +708,12 @@ async function initialize() {
 
 window.__SESSION_TOOL__ = {
   get state() {
-    return appState;
+    // Provide limited state for testing - exclude sensitive sessionKey/sessionSalt
+    return {
+      values: appState.values,
+      tableRows: appState.tableRows,
+      schema: appState.schema
+    };
   },
   exportPayload,
   createEncryptedSessionBundle,

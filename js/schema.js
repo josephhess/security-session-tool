@@ -23,27 +23,15 @@ window.APP_SCHEMA = {
       "title": "TIER 1 - BREAK-GLASS ESSENTIALS",
       "sections": [
         {
-          "id": "tier1-password-manager",
-          "title": "Password Manager",
-          "notes": [],
-          "fields": [
-            { "id": "tier1-password-manager-name", "label": "Password manager", "hint": "1Password / Bitwarden / NordPass / other", "type": "text", "multiline": false },
-            { "id": "tier1-master-password-hint", "label": "Master password", "hint": "write a hint only - never the actual password", "type": "text", "multiline": false },
-            { "id": "tier1-secret-key", "label": "1Password Secret Key", "hint": "only if using 1Password - required to set up on a new device", "type": "text", "multiline": true }
-          ],
-          "table": null
-        },
-        {
           "id": "tier1-primary-email",
           "title": "Primary Email Account",
           "notes": [],
           "fields": [
             { "id": "tier1-primary-email-address", "label": "Email address", "hint": "", "type": "email", "multiline": false },
-            { "id": "tier1-primary-email-provider", "label": "Email provider", "hint": "Gmail / Outlook / iCloud / other", "type": "text", "multiline": false },
-            { "id": "tier1-primary-backup-code-1", "label": "Backup code #1", "hint": "from your 10 backup codes", "type": "text", "multiline": true },
-            { "id": "tier1-primary-backup-code-2", "label": "Backup code #2", "hint": "", "type": "text", "multiline": true },
-            { "id": "tier1-primary-backup-code-3", "label": "Backup code #3", "hint": "", "type": "text", "multiline": true },
-            { "id": "tier1-primary-remaining-codes", "label": "Remaining codes", "hint": "stored in password manager", "type": "text", "multiline": true }
+            { "id": "tier1-primary-email-provider", "label": "Email provider", "hint": "", "type": "select", "options": ["Gmail", "Outlook", "Apple/iCloud", "ProtonMail", "Yahoo", "Other"], "multiline": false },
+            { "id": "tier1-primary-email-provider-other", "label": "Custom email provider", "hint": "", "type": "text", "multiline": false, "showIfFieldValue": { "fieldId": "tier1-primary-email-provider", "value": "Other" } },
+            { "id": "tier1-primary-email-password-hint", "label": "Password hint", "hint": "write a hint only - never the actual password", "type": "text", "multiline": false },
+            { "id": "tier1-primary-backup-codes", "label": "Backup codes", "hint": "paste the entire block", "type": "text", "multiline": true }
           ],
           "table": null
         },
@@ -53,9 +41,10 @@ window.APP_SCHEMA = {
           "notes": [],
           "fields": [
             { "id": "tier1-secondary-email-address", "label": "Email address", "hint": "", "type": "email", "multiline": false },
-            { "id": "tier1-secondary-email-provider", "label": "Email provider", "hint": "", "type": "text", "multiline": false },
-            { "id": "tier1-secondary-backup-code-1", "label": "Backup code #1", "hint": "", "type": "text", "multiline": true },
-            { "id": "tier1-secondary-backup-code-2", "label": "Backup code #2", "hint": "", "type": "text", "multiline": true }
+            { "id": "tier1-secondary-email-provider", "label": "Email provider", "hint": "", "type": "select", "options": ["Gmail", "Outlook", "Apple/iCloud", "ProtonMail", "Yahoo", "Other"], "multiline": false },
+            { "id": "tier1-secondary-email-provider-other", "label": "Custom email provider", "hint": "", "type": "text", "multiline": false, "showIfFieldValue": { "fieldId": "tier1-secondary-email-provider", "value": "Other" } },
+            { "id": "tier1-secondary-email-password-hint", "label": "Password hint", "hint": "write a hint only - never the actual password", "type": "text", "multiline": false },
+            { "id": "tier1-secondary-backup-codes", "label": "Backup codes", "hint": "paste the entire block", "type": "text", "multiline": true }
           ],
           "table": null
         },
@@ -67,7 +56,21 @@ window.APP_SCHEMA = {
             { "id": "tier1-primary-phone", "label": "Primary phone number", "hint": "include country code", "type": "tel", "multiline": false },
             { "id": "tier1-backup-phone", "label": "US / backup number", "hint": "Tello or other - used for bank 2FA", "type": "tel", "multiline": false },
             { "id": "tier1-primary-sim-pin", "label": "SIM PIN - primary phone", "hint": "", "type": "tel", "multiline": false },
+            { "id": "tier1-primary-phone-pin-hint", "label": "Primary phone PIN hint", "hint": "6 digits preferred but 4 is better than none. see guide for help", "type": "text", "multiline": false },
             { "id": "tier1-backup-sim-pin", "label": "SIM PIN - backup phone", "hint": "if applicable", "type": "tel", "multiline": false }
+          ],
+          "table": null
+        },
+        {
+          "id": "tier1-password-manager",
+          "title": "Password Manager",
+          "notes": [],
+          "fields": [
+            { "id": "tier1-password-manager-name", "label": "Password manager", "hint": "", "type": "select", "options": ["1Password", "Bitwarden", "ProtonPass", "Dashlane", "NordPass", "Google", "Samsung", "Apple", "Other"], "multiline": false },
+            { "id": "tier1-password-manager-other-name", "label": "Custom password manager name", "hint": "", "type": "text", "multiline": false, "showIfFieldValue": { "fieldId": "tier1-password-manager-name", "value": "Other" } },
+            { "id": "tier1-master-password-hint", "label": "Master password", "hint": "write a hint only - never the actual password", "type": "text", "multiline": false },
+            { "id": "tier1-secret-key", "label": "Secret Key", "hint": "for password managers that require it - required to set up on a new device", "type": "text", "multiline": true },
+            { "id": "tier1-password-recovery-key", "label": "Recovery Key", "hint": "if your password manager has a recovery/emergency key - required to set up on a new device", "type": "text", "multiline": true }
           ],
           "table": null
         }
@@ -80,16 +83,13 @@ window.APP_SCHEMA = {
         {
           "id": "tier2-apple-id",
           "title": "Apple ID",
-          "notes": [
-            "Recovery Key warning: if you have a Recovery Key enabled, Apple cannot recover your account - ever. This line is the only copy. If you are not using a Recovery Key, leave this blank."
-          ],
+          "notes": [],
           "fields": [
             { "id": "tier2-apple-email", "label": "Apple ID email address", "hint": "", "type": "email", "multiline": false },
             { "id": "tier2-apple-trusted-phone-1", "label": "Trusted phone number #1", "hint": "", "type": "tel", "multiline": false },
             { "id": "tier2-apple-trusted-phone-2", "label": "Trusted phone number #2", "hint": "if set", "type": "tel", "multiline": false },
             { "id": "tier2-apple-recovery-contact-name", "label": "Recovery Contact name", "hint": "", "type": "text", "multiline": false },
-            { "id": "tier2-apple-recovery-contact", "label": "Recovery Contact - Apple ID or how to reach them", "hint": "", "type": "text", "multiline": false },
-            { "id": "tier2-apple-recovery-key", "label": "Recovery Key", "hint": "ONLY if enabled - Apple cannot help you without this", "type": "text", "multiline": true }
+            { "id": "tier2-apple-recovery-contact", "label": "Recovery Contact - Apple ID or how to reach them", "hint": "", "type": "text", "multiline": false }
           ],
           "table": null
         },
